@@ -453,10 +453,23 @@ class MerakiApiTools:
                 }
 
                 try:
-                    if kwargs and isinstance(kwargs, str) and kwargs.strip():
-                        extra_params = json.loads(kwargs)
-                        if isinstance(extra_params, dict):
-                            all_params.update(extra_params)
+                    extra_params = kwargs
+                    # Accept kwargs as a JSON string, a double-encoded JSON
+                    # string, or an already-parsed dict (the tool signature
+                    # allows both str and dict).
+                    for _ in range(2):
+                        if isinstance(extra_params, str):
+                            stripped = extra_params.strip()
+                            extra_params = json.loads(stripped) if stripped else {}
+                        else:
+                            break
+                    if isinstance(extra_params, dict):
+                        all_params.update(extra_params)
+                    elif extra_params:
+                        logger.warning(
+                            "Ignoring kwargs: expected object, got "
+                            f"{type(extra_params).__name__}"
+                        )
                 except (json.JSONDecodeError, TypeError) as e:
                     logger.warning(f"Invalid additional_params JSON: {e}")
 
