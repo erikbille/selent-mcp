@@ -266,7 +266,8 @@ class KeyManagementTools:
                 "results": results,
                 "note": (
                     "Organizations cached. You can now use organizationId "
-                    "in execute_meraki_api_endpoint without specifying key_id"
+                    "in execute_meraki_api_read_endpoint / "
+                    "execute_meraki_api_write_endpoint without specifying key_id"
                 ),
             }
 
@@ -327,7 +328,7 @@ class KeyManagementTools:
             Step 1: find_organization_by_name(name="Organization X")
             → Returns: org_id="236620", key_id="organization_x"
 
-            Step 2: execute_meraki_api_endpoint(
+            Step 2: execute_meraki_api_read_endpoint(
                         section="organizations",
                         method="getOrganizationDevices",
                         organizationId="236620"  # Auto-selects organization_x key

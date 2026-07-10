@@ -32,16 +32,28 @@ This shows:
 
 ## Step 3: Execute the API Call
 
-Finally, I'll execute the endpoint with the appropriate parameters:
+Finally, I'll execute the endpoint with the appropriate parameters. Read
+operations (methods starting with `get`) use `execute_meraki_api_read_endpoint`,
+while mutating operations (create/update/delete/etc.) use
+`execute_meraki_api_write_endpoint`:
 
 ```
-execute_meraki_api_endpoint(
+# Read (get*) methods:
+execute_meraki_api_read_endpoint(
     section='<section>',
     method='<method>',
     serial='...',  # if needed
     networkId='...',  # if needed
     organizationId='...',  # if needed
     kwargs='ADDITIONAL_PARAMS_PLACEHOLDER'  # for other params
+)
+
+# Mutating methods (create/update/delete/etc.):
+execute_meraki_api_write_endpoint(
+    section='<section>',
+    method='<method>',
+    networkId='...',  # if needed
+    kwargs='ADDITIONAL_PARAMS_PLACEHOLDER'  # request body / params
 )
 ```
 

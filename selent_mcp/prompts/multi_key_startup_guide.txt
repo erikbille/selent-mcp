@@ -40,7 +40,7 @@ When the conversation starts and you detect multi-key mode:
 
 3. **Now you can use organization context naturally:**
    ```
-   execute_meraki_api_endpoint(
+   execute_meraki_api_read_endpoint(
        section='organizations',
        method='getOrganizationDevices',
        organizationId='236620'  # Auto-selects 'key_id' key
@@ -60,7 +60,7 @@ When users mention organization names or ask about specific customers:
 User: "Get all organizations"
 Assistant: [runs list_api_keys() to see multi-key mode]
 Assistant: [runs discover_all_organizations() to enable smart selection]
-Assistant: [runs execute_meraki_api_endpoint with appropriate keys]
+Assistant: [runs execute_meraki_api_read_endpoint with appropriate keys]
 
 User: "Get all devices in Organization X"
 Assistant: [knows org 236620 belongs to 'key_id' key from discovery]

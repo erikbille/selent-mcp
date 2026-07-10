@@ -71,11 +71,12 @@
 
 ## How to Use These Examples
 
-When calling `execute_meraki_api_endpoint`:
+When calling `execute_meraki_api_read_endpoint` (for get* methods) or
+`execute_meraki_api_write_endpoint` (for mutating methods):
 
 ### Simple Parameters (Direct)
 ```python
-execute_meraki_api_endpoint(
+execute_meraki_api_read_endpoint(
     section='devices',
     method='getDevice',
     serial='Q2XX-ABCD-1234'
@@ -84,7 +85,7 @@ execute_meraki_api_endpoint(
 
 ### Multiple Required Parameters
 ```python
-execute_meraki_api_endpoint(
+execute_meraki_api_read_endpoint(
     section='switch',
     method='getDeviceSwitchPort',
     serial='Q2XX-ABCD-1234',
@@ -94,11 +95,22 @@ execute_meraki_api_endpoint(
 
 ### With Additional Parameters (via kwargs)
 ```python
-execute_meraki_api_endpoint(
+execute_meraki_api_read_endpoint(
     section='networks',
     method='getNetworkClients',
     networkId='L_123456789',
     kwargs='{"timespan": 3600, "perPage": 50}'
+)
+```
+
+### Mutating Operations (create/update/delete)
+```python
+execute_meraki_api_write_endpoint(
+    section='switch',
+    method='updateDeviceSwitchPort',
+    serial='Q2XX-ABCD-1234',
+    portId='4',
+    kwargs='{"enabled": true, "vlan": 10}'
 )
 ```
 

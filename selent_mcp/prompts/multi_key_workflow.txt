@@ -70,7 +70,7 @@ This populates the cache and enables auto-selection by organization ID.
 ### Option A: Specify key_id Explicitly
 
 ```
-execute_meraki_api_endpoint(
+execute_meraki_api_read_endpoint(
     section='organizations',
     method='getOrganizations',
     key_id='customer_a'
@@ -82,7 +82,7 @@ execute_meraki_api_endpoint(
 After discovering organizations, the system can auto-select the right key:
 
 ```
-execute_meraki_api_endpoint(
+execute_meraki_api_read_endpoint(
     section='networks',
     method='getOrganizationNetworks',
     organizationId='123456'  # System finds the right key
@@ -97,12 +97,12 @@ When working with one customer for multiple operations:
 set_default_key(key_id='customer_a')
 
 # Now all calls without key_id use customer_a
-execute_meraki_api_endpoint(
+execute_meraki_api_read_endpoint(
     section='organizations',
     method='getOrganizations'
 )
 
-execute_meraki_api_endpoint(
+execute_meraki_api_read_endpoint(
     section='devices',
     method='getOrganizationDevices',
     organizationId='123456'

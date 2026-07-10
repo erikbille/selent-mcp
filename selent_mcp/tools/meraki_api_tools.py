@@ -14,6 +14,33 @@ from selent_mcp.services.meraki_client import MerakiClient
 
 SDK_INTERNAL_PARAMS = {"total_pages", "direction", "suppress_logging"}
 
+
+def is_read_method(method: str) -> bool:
+    """
+    Determine whether a Meraki SDK method is a read-only (safe) operation.
+
+    Every Meraki Dashboard API read endpoint maps to an SDK method prefixed
+    with ``get`` (e.g. ``getOrganizations``, ``getNetworkClients``). Mutating
+    endpoints use other prefixes (``create``, ``update``, ``delete``, ``bind``,
+    ``claim``, ``reboot``, etc.). This lets us route read vs. write operations
+    to separate tools so callers can approve reads as a category without
+    granting write access.
+
+    Args:
+        method: The SDK method name (e.g. "getDevice", "updateNetwork")
+
+    Returns:
+        True if the method only reads data, False if it may mutate state.
+
+    Example:
+        >>> is_read_method("getNetworkClients")
+        True
+        >>> is_read_method("updateNetwork")
+        False
+    """
+    return method.startswith("get")
+
+
 def extract_non_empty_params(**kwargs: Any) -> list[str]:
     """
     Extract parameter names that have non-null and non-empty values.
@@ -76,7 +103,8 @@ class MerakiApiTools:
     def _register_tools(self):
         """Register the dynamic tools with the MCP server"""
         self.mcp.tool()(self.search_meraki_api_endpoints)
-        self.mcp.tool()(self.execute_meraki_api_endpoint)
+        self.mcp.tool()(self.execute_meraki_api_read_endpoint)
+        self.mcp.tool()(self.execute_meraki_api_write_endpoint)
         self.mcp.tool()(self.get_meraki_endpoint_parameters)
 
     def _get_cache_key(self, section: str, method: str, **params: Any) -> str:
@@ -182,8 +210,10 @@ class MerakiApiTools:
                 "results": results,
                 "usage": (
                     "Use get_meraki_endpoint_parameters(section, method) to "
-                    "see detailed parameters, then "
-                    "execute_meraki_api_endpoint(section, method, ...) to call"
+                    "see detailed parameters, then call "
+                    "execute_meraki_api_read_endpoint(section, method, ...) for "
+                    "get* (read) methods or execute_meraki_api_write_endpoint("
+                    "section, method, ...) for mutating methods"
                 ),
             }
 
@@ -212,7 +242,8 @@ class MerakiApiTools:
         This tool provides complete parameter documentation for API methods, including
         data types, required vs optional parameters, and default values. Use this after
         finding endpoints with search_api_endpoints and before calling
-        execute_api_endpoint.
+        execute_meraki_api_read_endpoint (get* methods) or
+        execute_meraki_api_write_endpoint (mutating methods).
 
         WHEN TO USE:
         - Before making API calls to understand required parameters
@@ -256,7 +287,7 @@ class MerakiApiTools:
                   "default": "default_value"
                 }
               },
-              "usage_example": "execute_api_endpoint(
+              "usage_example": "execute_meraki_api_read_endpoint(
                     section='devices',
                     method='getDevice',
                     serial='Q2XX-XXXX-XXXX'
@@ -276,7 +307,8 @@ class MerakiApiTools:
         WORKFLOW TIP:
         1. search_api_endpoints("your query") → find available methods
         2. get_endpoint_parameters(section, method) → understand requirements
-        3. execute_api_endpoint(section, method, param1=value1, ...) → make the call
+        3. execute_meraki_api_read_endpoint / execute_meraki_api_write_endpoint(
+           section, method, param1=value1, ...) → make the call
         """
         try:
             dashboard = self.meraki_client.get_dashboard()
@@ -312,12 +344,17 @@ class MerakiApiTools:
             required_params = [k for k, v in parameters.items() if v["required"]]
             optional_params = [k for k, v in parameters.items() if not v["required"]]
 
+            execute_tool = (
+                "execute_meraki_api_read_endpoint"
+                if is_read_method(method)
+                else "execute_meraki_api_write_endpoint"
+            )
             result = {
                 "section": section,
                 "method": method,
                 "parameters": parameters,
                 "usage_example": (
-                    f"execute_api_endpoint(section='{section}', method='{method}', ...)"
+                    f"{execute_tool}(section='{section}', method='{method}', ...)"
                 ),
             }
 
@@ -352,7 +389,7 @@ class MerakiApiTools:
             error_result = {"error": f"Failed to get parameters: {str(e)}"}
             return json.dumps(error_result, indent=2)
 
-    async def execute_meraki_api_endpoint(
+    async def execute_meraki_api_read_endpoint(
         self,
         section: str,
         method: str,
@@ -364,23 +401,28 @@ class MerakiApiTools:
         kwargs: str | dict[str, Any] = "{}",
     ) -> str | dict[str, Any]:
         """
-        Execute any Meraki Dashboard API endpoint with dynamic parameter handling.
+        Execute a READ-ONLY Meraki Dashboard API endpoint (safe, non-mutating).
 
-        This is the primary execution tool that calls the actual Meraki API. It handles
-        authentication, rate limiting, error handling, and response formatting
-        automatically.
+        Use this tool for any operation that only retrieves data. It accepts
+        exclusively ``get*`` SDK methods (e.g. "getDevice", "getNetworkClients",
+        "getOrganizations"), which never modify configuration or state. Because
+        these calls are safe, this tool can be approved once as a category to
+        avoid per-call confirmation prompts. Anything that creates, updates,
+        deletes, or otherwise mutates state must go through
+        execute_meraki_api_write_endpoint instead.
 
-        COMMON DIRECT USAGE:
+        COMMON USAGE:
         1. Get device port configuration:
-           execute_api_endpoint(section="switch", method="getDeviceSwitchPort",
+           execute_meraki_api_read_endpoint(section="switch",
+                              method="getDeviceSwitchPort",
                               serial="Q2XX-XXXX-XXXX", portId="4")
 
         2. Get device status:
-           execute_api_endpoint(section="devices", method="getDevice",
+           execute_meraki_api_read_endpoint(section="devices", method="getDevice",
                               serial="Q2XX-XXXX-XXXX")
 
         3. Get network clients with additional parameters:
-           execute_api_endpoint(
+           execute_meraki_api_read_endpoint(
                 section="networks",
                 method="getNetworkClients",
                 networkId="N_12345",
@@ -389,14 +431,14 @@ class MerakiApiTools:
 
         MULTI-KEY USAGE (MSP Mode):
         4. Execute with specific API key:
-           execute_api_endpoint(
+           execute_meraki_api_read_endpoint(
                 section="organizations",
                 method="getOrganizations",
                 key_id="customer_a"
             )
 
         5. Auto-select key by organization:
-           execute_api_endpoint(
+           execute_meraki_api_read_endpoint(
                 section="networks",
                 method="getOrganizationNetworks",
                 organizationId="123456"  # System finds correct key
@@ -404,7 +446,8 @@ class MerakiApiTools:
 
         Args:
             section (str): API section name (e.g., "switch", "devices", "networks")
-            method (str): API method name (e.g., "getDeviceSwitchPort", "getDevice")
+            method (str): Read method name; must start with "get"
+                (e.g., "getDeviceSwitchPort", "getDevice")
             serial (str, optional): Device serial number
             portId (str, optional): Port identifier (e.g., "4", "1", "2")
             networkId (str, optional): Network identifier
@@ -420,6 +463,146 @@ class MerakiApiTools:
         Returns:
             JSON string containing API response or error details
         """
+        return await self._execute_endpoint(
+            mode="read",
+            section=section,
+            method=method,
+            serial=serial,
+            portId=portId,
+            networkId=networkId,
+            organizationId=organizationId,
+            key_id=key_id,
+            kwargs=kwargs,
+        )
+
+    async def execute_meraki_api_write_endpoint(
+        self,
+        section: str,
+        method: str,
+        serial: str | None = None,
+        portId: str | None = None,
+        networkId: str | None = None,
+        organizationId: str | None = None,
+        key_id: str | None = None,
+        kwargs: str | dict[str, Any] = "{}",
+    ) -> str | dict[str, Any]:
+        """
+        Execute a WRITE / mutating Meraki Dashboard API endpoint.
+
+        Use this tool for any operation that changes configuration or state -
+        creating, updating, deleting, claiming, binding, rebooting, etc. It
+        rejects ``get*`` read methods (route those through
+        execute_meraki_api_read_endpoint). Because these operations modify live
+        network infrastructure, they should generally require explicit
+        per-call approval rather than being auto-approved as a category.
+
+        COMMON USAGE:
+        1. Update a switch port:
+           execute_meraki_api_write_endpoint(
+                section="switch",
+                method="updateDeviceSwitchPort",
+                serial="Q2XX-XXXX-XXXX",
+                portId="4",
+                kwargs='{"enabled": true, "vlan": 10}'
+            )
+
+        2. Update network settings:
+           execute_meraki_api_write_endpoint(
+                section="networks",
+                method="updateNetwork",
+                networkId="N_12345",
+                kwargs='{"name": "New Network Name"}'
+            )
+
+        Args:
+            section (str): API section name (e.g., "switch", "devices", "networks")
+            method (str): Mutating method name; must NOT start with "get"
+                (e.g., "updateNetwork", "createNetworkGroupPolicy", "rebootDevice")
+            serial (str, optional): Device serial number
+            portId (str, optional): Port identifier (e.g., "4", "1", "2")
+            networkId (str, optional): Network identifier
+            organizationId (str, optional): Organization identifier
+            key_id (str, optional): API key identifier for multi-key mode
+                Examples: "customer_a", "key_1", etc.
+                If not specified, uses default key or auto-selects by organizationId
+            kwargs (str): JSON string containing the request body / parameters
+                Examples:
+                    '{"enabled": true, "vlan": 10}'
+                    '{"name": "New Name"}'
+
+        Returns:
+            JSON string containing API response or error details
+        """
+        return await self._execute_endpoint(
+            mode="write",
+            section=section,
+            method=method,
+            serial=serial,
+            portId=portId,
+            networkId=networkId,
+            organizationId=organizationId,
+            key_id=key_id,
+            kwargs=kwargs,
+        )
+
+    async def _execute_endpoint(
+        self,
+        mode: str,
+        section: str,
+        method: str,
+        serial: str | None = None,
+        portId: str | None = None,
+        networkId: str | None = None,
+        organizationId: str | None = None,
+        key_id: str | None = None,
+        kwargs: str | dict[str, Any] = "{}",
+    ) -> str | dict[str, Any]:
+        """
+        Shared execution logic for the read and write endpoint tools.
+
+        Enforces the read/write split based on ``mode`` before dispatching to
+        the Meraki SDK, then handles caching, parameter parsing, and error
+        formatting identically for both tools.
+
+        Args:
+            mode (str): "read" to allow only get* methods, "write" to allow only
+                mutating methods. See is_read_method for classification details.
+            (remaining args match the public tools)
+        """
+        if mode == "read" and not is_read_method(method):
+            return json.dumps(
+                {
+                    "error": (
+                        f"'{method}' is a mutating operation and cannot be run "
+                        "via the read-only tool."
+                    ),
+                    "section": section,
+                    "method": method,
+                    "suggestion": (
+                        "Use execute_meraki_api_write_endpoint for create/update/"
+                        "delete and other operations that change state."
+                    ),
+                },
+                indent=2,
+            )
+
+        if mode == "write" and is_read_method(method):
+            return json.dumps(
+                {
+                    "error": (
+                        f"'{method}' is a read-only operation and should not be "
+                        "run via the write tool."
+                    ),
+                    "section": section,
+                    "method": method,
+                    "suggestion": (
+                        "Use execute_meraki_api_read_endpoint for get* (read) "
+                        "operations."
+                    ),
+                },
+                indent=2,
+            )
+
         try:
             cache_key = self._get_cache_key(
                 section,

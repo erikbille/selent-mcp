@@ -285,8 +285,17 @@ docker-compose up -d --build
 ### **Core API Tools**
 
 - `search_meraki_api_endpoints` - Find API endpoints using natural language
-- `execute_meraki_api_endpoint` - Execute any Meraki API call
+- `execute_meraki_api_read_endpoint` - Execute a read-only (`get*`) Meraki API
+  call. Safe and non-mutating, so it can be approved as a category.
+- `execute_meraki_api_write_endpoint` - Execute a mutating (create/update/delete/
+  etc.) Meraki API call. Should require per-call approval.
 - `get_meraki_endpoint_parameters` - Get parameter requirements for endpoints
+
+> **Permissions tip:** Because read and write operations are now separate tools,
+> MCP clients (e.g. Claude Code) can allow all reads as a single category while
+> still prompting for each write. In Claude Code, allow the tool
+> `mcp__selent-mcp__execute_meraki_api_read_endpoint` and leave
+> `mcp__selent-mcp__execute_meraki_api_write_endpoint` to prompt.
 
 ### **Multi-Key Management Tools** (available when multiple API keys configured)
 

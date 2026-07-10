@@ -65,8 +65,12 @@ These can be omitted - they have default values.
 ### Direct Parameters (Most Common)
 For frequently used parameters, pass them directly:
 
+Read methods (starting with `get`) use `execute_meraki_api_read_endpoint`;
+mutating methods (create/update/delete/etc.) use
+`execute_meraki_api_write_endpoint`. The parameters below apply to both.
+
 ```python
-execute_meraki_api_endpoint(
+execute_meraki_api_read_endpoint(   # or execute_meraki_api_write_endpoint
     section="{section}",
     method="{method}",
     serial="Q2XX-XXXX-XXXX",          # if needed
@@ -80,7 +84,7 @@ execute_meraki_api_endpoint(
 For other parameters, use the kwargs field with JSON:
 
 ```python
-execute_meraki_api_endpoint(
+execute_meraki_api_read_endpoint(   # or execute_meraki_api_write_endpoint
     section="{section}",
     method="{method}",
     networkId="L_123456789",

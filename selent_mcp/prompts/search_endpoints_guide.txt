@@ -77,4 +77,5 @@ Scores below 0.5 are likely not what you're looking for.
 
 After finding endpoints:
 1. Use `get_meraki_endpoint_parameters()` to see required parameters
-2. Use `execute_meraki_api_endpoint()` to call the API
+2. Use `execute_meraki_api_read_endpoint()` for get* (read) methods, or
+   `execute_meraki_api_write_endpoint()` for mutating methods, to call the API
