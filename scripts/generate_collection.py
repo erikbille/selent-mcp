@@ -1,45 +1,54 @@
-# /// script
-# requires-python = ">=3.12"
-# dependencies = ["meraki", "loguru", "pydantic", "qdrant-client", "fastembed"]
-# ///
-
 """
 Script to generate Qdrant collection from Meraki API structure.
 
 This script discovers all available Meraki API methods and creates a Qdrant
 collection with embeddings for semantic search.
+
+It runs in the project environment (not an isolated one) so the collection is
+always built from the same pinned ``meraki`` SDK version the server dispatches
+against. Every discovered endpoint must end up indexed -- generation fails
+loudly otherwise, so an incomplete index can never ship.
+
+Usage:
+    uv run python scripts/generate_collection.py
 """
 
+import hashlib
 import inspect
 from pathlib import Path
 from typing import Any, Callable
 
-import meraki
 from loguru import logger
 from pydantic import create_model
 from qdrant_client import QdrantClient, models
+
+from selent_mcp.api_surface import build_dashboard, discover_api_methods
+
+
+def point_id(section: str, method: str) -> int:
+    """
+    Derive a stable, non-negative Qdrant point ID for an endpoint.
+
+    Built-in ``hash()`` is salted per process, so it yields different (and
+    sometimes negative) IDs on every run. A truncated digest keeps builds
+    reproducible and keeps distinct endpoints from colliding onto one ID, which
+    would silently drop an endpoint from the index.
+
+    Args:
+        section: API section name, e.g. "organizations".
+        method: SDK method name, e.g. "getOrganizations".
+
+    Returns:
+        A 63-bit non-negative integer ID.
+    """
+    digest = hashlib.sha256(f"{section}.{method}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") >> 1
 
 
 def discover_api_structure() -> dict[str, list[dict[str, Any]]]:
     """Discover all available API sections and their methods"""
 
-    dashboard = meraki.DashboardAPI(
-        api_key="dummy-api-key",
-        suppress_logging=True,
-        maximum_retries=3,
-        caller="SelentMCP/1.0 SelentAI",
-        wait_on_rate_limit=True,
-    )
-    api_structure = {}
-
-    # Get all API sections
-    sections = [
-        attr
-        for attr in dir(dashboard)
-        if not attr.startswith("_")
-        and hasattr(getattr(dashboard, attr), "__class__")
-        and "api" in str(type(getattr(dashboard, attr))).lower()
-    ]
+    dashboard = build_dashboard()
 
     def schema(func: Callable[..., Any]) -> dict[str, Any]:
         fields = {}
@@ -54,9 +63,11 @@ def discover_api_structure() -> dict[str, list[dict[str, Any]]]:
 
         return model.model_json_schema()
 
-    for section in sections:
+    api_structure = {}
+
+    for section, method_names in discover_api_methods(dashboard).items():
         section_obj = getattr(dashboard, section)
-        methods = [
+        api_structure[section] = [
             {
                 "name": method,
                 "description": getattr(section_obj, method).__doc__.strip(),
@@ -65,12 +76,61 @@ def discover_api_structure() -> dict[str, list[dict[str, Any]]]:
                     getattr(section_obj, method)
                 ).return_annotation.__name__,
             }
-            for method in dir(section_obj)
-            if not method.startswith("_") and callable(getattr(section_obj, method))
+            for method in method_names
         ]
-        api_structure[section] = methods
 
     return api_structure
+
+
+def verify_collection_coverage(
+    client: QdrantClient,
+    collection_name: str,
+    api_structure: dict[str, list[dict[str, Any]]],
+) -> None:
+    """
+    Assert every discovered endpoint made it into the collection.
+
+    Semantic search is the only way callers discover endpoints, so a point lost
+    to an upload error or ID collision is an endpoint the server effectively
+    cannot reach.
+
+    Args:
+        client: Qdrant client holding the freshly built collection.
+        collection_name: Collection to inspect.
+        api_structure: The endpoints that were meant to be indexed.
+
+    Raises:
+        RuntimeError: If the index does not exactly match the discovered surface.
+    """
+    expected = {
+        (section, method["name"])
+        for section, methods in api_structure.items()
+        for method in methods
+    }
+
+    indexed: set[tuple[str, str]] = set()
+    offset = None
+    while True:
+        points, offset = client.scroll(
+            collection_name, limit=500, offset=offset, with_payload=True
+        )
+        for point in points:
+            payload = point.payload or {}
+            indexed.add((payload["section"], payload["method"]["name"]))
+        if offset is None:
+            break
+
+    missing = expected - indexed
+    extra = indexed - expected
+
+    if missing or extra:
+        raise RuntimeError(
+            f"Collection does not cover the API surface: "
+            f"{len(missing)} endpoint(s) missing, {len(extra)} unexpected. "
+            f"Missing: {sorted(missing)[:10]}"
+        )
+
+    logger.success(f"Verified all {len(expected)} endpoints are indexed")
 
 
 def generate_collection(
@@ -116,11 +176,10 @@ def generate_collection(
     docs = [
         models.Document(text=data["document"], model=model_name) for data in payload
     ]
-    ids = [
-        hash(f"{section}.{method['name']}")
-        for section, methods in api_structure.items()
-        for method in methods
-    ]
+    ids = [point_id(data["section"], data["method"]["name"]) for data in payload]
+
+    if len(set(ids)) != len(ids):
+        raise RuntimeError("Point ID collision; endpoints would be dropped")
 
     # Create collection
     logger.info(f"Creating collection '{collection_name}'...")
@@ -144,6 +203,8 @@ def generate_collection(
         ids=ids,
         payload=payload,
     )
+
+    verify_collection_coverage(client, collection_name, api_structure)
 
     logger.info("Collection generation complete!")
     logger.info(f"Collection stored at: {collection_path}")

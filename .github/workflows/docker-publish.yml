@@ -51,7 +51,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
           labels: |
             org.opencontainers.image.title=Selent MCP
-            org.opencontainers.image.description=Dynamic Meraki API (816+ endpoints), Multi-Organization Support, Compliance Auditing & Advanced Tools for Model Context Protocol
+            org.opencontainers.image.description=Dynamic Meraki API (957 endpoints), Multi-Organization Support, Compliance Auditing & Advanced Tools for Model Context Protocol
             org.opencontainers.image.vendor=Selent AI
             org.opencontainers.image.licenses=MIT
 
@@ -91,4 +91,4 @@ jobs:
           password: ${{ secrets.DOCKER_PASSWORD }}
           repository: ${{ env.DOCKER_REPOSITORY }}
           readme-filepath: ./README.md
-          short-description: "Dynamic Meraki API (816+ endpoints), Multi-Org Support, Compliance Auditing for Model Context Protocol"
+          short-description: "Dynamic Meraki API (957 endpoints), Multi-Org Support, Compliance Auditing for Model Context Protocol"

@@ -6,7 +6,12 @@ A powerful Model Context Protocol (MCP) server that provides dynamic access to t
 
 ### **Dynamic API Discovery**
 
-- **Universal Access**: Query any of 400+ Meraki API endpoints without pre-defined tools
+- **Complete Coverage**: All 957 generally available Meraki Dashboard API
+  endpoints are reachable — a 1:1 match with the published Meraki OpenAPI spec,
+  verified in CI. Beta and early-access endpoints, which Meraki omits from that
+  spec, are reachable by path via the raw request tools (see
+  [API coverage](#-api-coverage))
+- **Universal Access**: Query any endpoint without pre-defined tools
 - **Single-Call Optimization**: Common queries (organizations, device status, etc.) found instantly
 - **Intelligent Search**: Natural language queries to find relevant endpoints
 - **Parameter Discovery**: Automatic detection of required and optional parameters
@@ -291,11 +296,83 @@ docker-compose up -d --build
   etc.) Meraki API call. Should require per-call approval.
 - `get_meraki_endpoint_parameters` - Get parameter requirements for endpoints
 
-> **Permissions tip:** Because read and write operations are now separate tools,
+### **Raw Request Tools** (beta / early-access endpoints)
+
+The SDK is generated from Meraki's published OpenAPI spec, which excludes beta
+and early-access endpoints — so they have no SDK method and cannot be found by
+`search_meraki_api_endpoints`. These two tools reach them by path, going through
+the SDK's session so authentication, retries, rate limiting, and pagination
+still apply:
+
+- `execute_meraki_api_raw_read_request` - Raw `GET` against any API path.
+  Non-mutating, so it can be approved as a category.
+- `execute_meraki_api_raw_write_request` - Raw `POST`/`PUT`/`DELETE`/`PATCH`.
+  Should require per-call approval.
+
+```
+execute_meraki_api_raw_write_request(
+    method="POST",
+    path="/networks/N_12345/switch/ports/profiles",
+    body='{"name": "Access port"}'
+)
+```
+
+Prefer the SDK-backed tools whenever a method exists — they validate parameters,
+which the raw tools cannot do (there is no spec to validate against). Paths must
+be relative; full URLs are rejected so the API key can never be sent to another
+host. A `404` from a beta endpoint usually means the feature is not enabled for
+that organization — early access requires opting in via the Meraki dashboard.
+
+> **Permissions tip:** Because read and write operations are separate tools,
 > MCP clients (e.g. Claude Code) can allow all reads as a single category while
-> still prompting for each write. In Claude Code, allow the tool
-> `mcp__selent-mcp__execute_meraki_api_read_endpoint` and leave
-> `mcp__selent-mcp__execute_meraki_api_write_endpoint` to prompt.
+> still prompting for each write. In Claude Code, allow
+> `mcp__selent-mcp__execute_meraki_api_read_endpoint` and
+> `mcp__selent-mcp__execute_meraki_api_raw_read_request`, and leave
+> `mcp__selent-mcp__execute_meraki_api_write_endpoint` and
+> `mcp__selent-mcp__execute_meraki_api_raw_write_request` to prompt.
+
+## 📐 API Coverage
+
+Selent MCP dispatches by reflecting over the pinned `meraki` SDK, so its
+discoverable endpoint coverage is exactly the SDK's surface. Against
+`meraki==4.3.1` / Meraki OpenAPI spec `1.72.0` that is **957 of 957 generally
+available endpoints (100%)** across 16 sections:
+
+| | Count |
+| --- | --- |
+| Endpoints in the Meraki OpenAPI spec | 957 |
+| Endpoints callable via the dispatch tools | 957 |
+| Endpoints discoverable via semantic search | 957 |
+| Read-only (`get*`) endpoints | 512 |
+| Mutating endpoints | 445 |
+
+**Scope of that number.** It covers generally available endpoints — the ones
+Meraki publishes in `spec3.json`. Beta and early-access endpoints (marked
+`x-release-stage: beta` on developer.cisco.com, e.g.
+`createNetworkSwitchPortsProfile`) are deliberately absent from that spec, so no
+SDK release contains them and semantic search cannot surface them. Reach those
+with the [raw request tools](#raw-request-tools-beta--early-access-endpoints),
+which take a path instead of an SDK method — so nothing in the Dashboard API is
+out of reach, GA or not.
+
+Coverage is enforced, not assumed:
+
+```bash
+# Offline: pins the API surface so an SDK bump is an explicit, reviewed change
+uv run pytest tests/
+
+# Online: diffs the SDK and the search index against the live Meraki OpenAPI spec
+uv run python scripts/check_api_coverage.py
+```
+
+Both run in the `API Coverage` workflow on every PR and weekly on a schedule, so
+endpoints Meraki adds upstream show up as a build failure rather than a silent
+gap. `scripts/generate_collection.py` also fails the Docker build if any
+discovered endpoint is missing from the search index.
+
+To pick up new endpoints, bump `meraki` in `pyproject.toml`, run
+`uv run python scripts/check_api_coverage.py`, and update
+`EXPECTED_ENDPOINT_COUNT` / `EXPECTED_SECTIONS` in `selent_mcp/api_surface.py`.
 
 ### **Multi-Key Management Tools** (available when multiple API keys configured)
 

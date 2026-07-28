@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastmcp>=2.10.6",
-    "meraki>=2.0.3",
+    "meraki>=4.3.1",
     "python-dotenv>=1.0.1",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",

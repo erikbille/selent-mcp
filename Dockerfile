@@ -18,13 +18,18 @@ ADD . /app
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-editable
 
-RUN uv run scripts/generate_collection.py
+RUN uv run python scripts/generate_collection.py
 
 FROM python:3.12-slim
 
 # Copy the virtual environment and generated data
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --from=builder --chown=app:app /app/data /app/data
+# Copy the package source too. `uv sync --no-editable` can still resolve to an
+# editable install from uv's build cache, which leaves only a .pth pointing at
+# /app in site-packages. Shipping the source alongside PYTHONPATH=/app below
+# makes `-m selent_mcp` work either way, instead of failing at container start.
+COPY --from=builder --chown=app:app /app/selent_mcp /app/selent_mcp
 
 WORKDIR /app
 

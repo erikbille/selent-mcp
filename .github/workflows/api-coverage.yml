@@ -1,0 +1,39 @@
+name: API Coverage
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Meraki ships new endpoints continuously. Check weekly so the pinned SDK
+    # falling behind the published API surfaces as a failure, not a silent gap.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  coverage:
+    name: Verify full Meraki API coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run offline coverage tests
+        run: uv run pytest tests/ -v
+
+      - name: Generate search collection
+        run: uv run python scripts/generate_collection.py
+
+      - name: Check coverage against the published Meraki OpenAPI spec
+        run: uv run python scripts/check_api_coverage.py
